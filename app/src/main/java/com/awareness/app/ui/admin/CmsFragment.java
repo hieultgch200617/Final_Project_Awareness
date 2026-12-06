@@ -52,7 +52,8 @@ import java.util.Map;
  * "quizzes" collection that QuizFragment draws from (3 published questions per day).
  *
  * The third tab, "Scam Lab", manages the fake-scam-message scenarios in the "scam_scenarios"
- * collection that ScamLabFragment plays (tap the suspicious words, 2 wrong taps end the game).
+ * collection that ScamLabFragment plays (one multiple-choice question per red flag, 2 wrong
+ * answers end the game).
  *
  * Media is entered as an https URL (e.g. a Firebase Storage download link). Uploading files
  * from the app is a possible next step.
@@ -84,6 +85,8 @@ public class CmsFragment extends Fragment implements CmsLessonAdapter.Listener {
     private static final String[] SCENARIO_TYPES = {"sms", "email", "webpage"};
     /** Base XP (10-50) + 5 per flag must stay under the 100 XP-per-write cap in firestore.rules. */
     private static final int MAX_FLAGS = 8;
+    /** Hand-written wrong choices per red flag (the quiz question has 1 right + up to 3 wrong). */
+    private static final int MAX_WRONG_OPTIONS = 3;
 
     private static final int TAB_LESSONS = 0;
     private static final int TAB_QUIZ = 1;
@@ -764,7 +767,7 @@ public class CmsFragment extends Fragment implements CmsLessonAdapter.Listener {
                         words = msg.substring(f.getStart(), f.getEnd());   // older scenarios stored positions only
                     }
                     addFlagRow(d, flagRows, words != null ? words : "", safe(f.getLabel()),
-                            safe(f.getExplanation()));
+                            safe(f.getExplanation()), joinLines(f.getWrongOptions()));
                 }
             }
         } else {
@@ -776,7 +779,7 @@ public class CmsFragment extends Fragment implements CmsLessonAdapter.Listener {
         updateFlagCount(d, flagRows);
 
         d.btnAddFlagFromSelection.setOnClickListener(v -> addFlagFromSelection(d, flagRows));
-        d.btnAddFlagManual.setOnClickListener(v -> addFlagRow(d, flagRows, "", "", ""));
+        d.btnAddFlagManual.setOnClickListener(v -> addFlagRow(d, flagRows, "", "", "", ""));
 
         AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(editing == null ? "New Scam Lab scenario" : "Edit scenario")
@@ -791,7 +794,7 @@ public class CmsFragment extends Fragment implements CmsLessonAdapter.Listener {
     }
 
     private void addFlagRow(DialogScenarioEditBinding d, List<ItemFlagEditBinding> rows,
-                            String text, String label, String explanation) {
+                            String text, String label, String explanation, String wrongOptions) {
         if (rows.size() >= MAX_FLAGS) {
             toast("A scenario can have up to " + MAX_FLAGS + " red flags.");
             return;
@@ -800,6 +803,7 @@ public class CmsFragment extends Fragment implements CmsLessonAdapter.Listener {
         row.etFlagText.setText(text);
         row.etFlagLabel.setText(label);
         row.etFlagExplanation.setText(explanation);
+        row.etFlagWrong.setText(wrongOptions);
         row.btnRemoveFlag.setOnClickListener(v -> {
             d.containerFlags.removeView(row.getRoot());
             rows.remove(row);
@@ -839,11 +843,11 @@ public class CmsFragment extends Fragment implements CmsLessonAdapter.Listener {
                 return;
             }
         }
-        addFlagRow(d, rows, words, "", "");
+        addFlagRow(d, rows, words, "", "", "");
     }
 
     /**
-     * Players tap WORDS, so a red flag must cover whole words: widen [start, end) to the nearest
+     * Red flags must cover whole words (the multiple-choice options are made of whole words): widen [start, end) to the nearest
      * spaces on both sides, then trim any spaces at the edges.
      */
     private static int[] snapToWords(String msg, int start, int end) {
@@ -870,6 +874,7 @@ public class CmsFragment extends Fragment implements CmsLessonAdapter.Listener {
             row.tilFlagText.setError(null);
             row.tilFlagLabel.setError(null);
             row.tilFlagExplanation.setError(null);
+            row.tilFlagWrong.setError(null);
         }
 
         String title    = textOf(d.etTitle);
@@ -909,6 +914,9 @@ public class CmsFragment extends Fragment implements CmsLessonAdapter.Listener {
 
         List<Map<String, Object>> flagMaps = new ArrayList<>();
         List<int[]> ranges = new ArrayList<>();
+
+        List<String> allFlagTexts = new ArrayList<>();
+        for (ItemFlagEditBinding row : rows) allFlagTexts.add(textOf(row.etFlagText));
 
         for (ItemFlagEditBinding row : rows) {
             String text  = textOf(row.etFlagText);
@@ -952,6 +960,13 @@ public class CmsFragment extends Fragment implements CmsLessonAdapter.Listener {
                 row.tilFlagExplanation.setError("10–400 characters"); rowOk = false;
             }
 
+            // Optional hand-written wrong choices (one per line)
+            List<String> wrong = parseLines(textOf(row.etFlagWrong));
+            String wrongError = checkWrongOptions(wrong, allFlagTexts);
+            if (wrongError != null) {
+                row.tilFlagWrong.setError(wrongError); rowOk = false;
+            }
+
             if (rowOk && range != null) {
                 ranges.add(range);
                 Map<String, Object> flag = new HashMap<>();
@@ -960,6 +975,7 @@ public class CmsFragment extends Fragment implements CmsLessonAdapter.Listener {
                 flag.put("end", range[1]);
                 flag.put("label", label);
                 flag.put("explanation", why);
+                if (!wrong.isEmpty()) flag.put("wrongOptions", wrong);
                 flagMaps.add(flag);
             } else {
                 ok = false;
@@ -993,6 +1009,60 @@ public class CmsFragment extends Fragment implements CmsLessonAdapter.Listener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
             toast("Save failed: " + e.getMessage());
         });
+    }
+
+    // ── Wrong choices of a red flag ───────────────────────────────
+
+    /** "a\nb\n\n c " -> ["a", "b", "c"]: one choice per line, blanks dropped. */
+    private static List<String> parseLines(String raw) {
+        List<String> lines = new ArrayList<>();
+        for (String line : raw.split("\\r?\\n")) {
+            String s = line.trim();
+            if (!s.isEmpty()) lines.add(s);
+        }
+        return lines;
+    }
+
+    private static String joinLines(@Nullable List<String> items) {
+        if (items == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String s : items) {
+            if (s == null || s.trim().isEmpty()) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(s.trim());
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Returns an error message, or null if the wrong choices are fine.
+     * A wrong choice must never be (part of) a red flag, or a question could have two right answers.
+     */
+    @Nullable
+    private static String checkWrongOptions(List<String> wrong, List<String> allFlagTexts) {
+        if (wrong.size() > MAX_WRONG_OPTIONS) {
+            return "At most " + MAX_WRONG_OPTIONS + " wrong choices, one per line.";
+        }
+        List<String> seen = new ArrayList<>();
+        for (String option : wrong) {
+            if (option.length() < 2 || option.length() > 60) {
+                return "Each wrong choice must be 2–60 characters: “" + option + "”";
+            }
+            String lower = option.toLowerCase(Locale.ROOT);
+            if (seen.contains(lower)) {
+                return "Two wrong choices are the same: “" + option + "”";
+            }
+            seen.add(lower);
+
+            for (String flagText : allFlagTexts) {
+                String f = flagText.toLowerCase(Locale.ROOT);
+                if (f.isEmpty()) continue;
+                if (f.contains(lower) || lower.contains(f)) {
+                    return "“" + option + "” is part of a red flag, so it can't be a wrong choice.";
+                }
+            }
+        }
+        return null;
     }
 
     // ── Helpers ───────────────────────────────────────────────────

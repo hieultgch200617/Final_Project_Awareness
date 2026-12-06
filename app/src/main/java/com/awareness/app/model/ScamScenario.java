@@ -33,6 +33,9 @@ public class ScamScenario {
         private int    start;           // Start index in message text
         private int    end;             // End index in message text
         private String text;            // OPTIONAL: exact words of the flag (see above)
+        private List<String> wrongOptions;  // OPTIONAL: up to 3 hand-written wrong choices for the quiz
+                                            // question about this flag. Missing/short -> the game
+                                            // fills the rest from harmless parts of the message.
         private String label;           // Short name e.g. "Suspicious URL"
         private String explanation;     // Full explanation shown after submit
 
@@ -46,6 +49,9 @@ public class ScamScenario {
 
         public String getText()                    { return text; }
         public void   setText(String text)         { this.text = text; }
+
+        public List<String> getWrongOptions()                  { return wrongOptions; }
+        public void         setWrongOptions(List<String> opts) { this.wrongOptions = opts; }
 
         public String getLabel()                   { return label; }
         public void   setLabel(String label)       { this.label = label; }

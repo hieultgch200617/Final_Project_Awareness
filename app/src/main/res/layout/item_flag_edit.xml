@@ -64,6 +64,25 @@
                 android:maxLength="400"/>
         </com.google.android.material.textfield.TextInputLayout>
 
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/tilFlagWrong"
+            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="Wrong choices (optional, one per line, max 3)"
+            app:helperTextEnabled="true"
+            app:helperText="Look-alike but harmless text. Leave empty and the game picks them from the message.">
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/etFlagWrong"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textMultiLine"
+                android:gravity="top|start"
+                android:minLines="2"
+                android:maxLines="5"/>
+        </com.google.android.material.textfield.TextInputLayout>
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnRemoveFlag"
             style="@style/Widget.MaterialComponents.Button.TextButton"
