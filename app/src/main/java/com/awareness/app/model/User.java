@@ -23,7 +23,7 @@ public class User {
     private int    lessonsCompleted;
     private int    quizzesCompleted;
 
-    // Location (for Community Alert Map context)
+    // Location
     private String region;           // e.g. "Ho Chi Minh City", "Hanoi"
 
     private boolean isBanned;

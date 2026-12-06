@@ -18,13 +18,6 @@ import com.awareness.app.adapter.ReportAdapter;
 import com.awareness.app.databinding.FragmentCommunityBinding;
 import com.awareness.app.model.ScamReport;
 import com.awareness.app.utils.Constants;
-import com.google.android.gms.maps.CameraUpdateFactory;
-import com.google.android.gms.maps.GoogleMap;
-import com.google.android.gms.maps.OnMapReadyCallback;
-import com.google.android.gms.maps.SupportMapFragment;
-import com.google.android.gms.maps.model.BitmapDescriptorFactory;
-import com.google.android.gms.maps.model.LatLng;
-import com.google.android.gms.maps.model.MarkerOptions;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.firestore.FieldValue;
@@ -38,12 +31,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-public class CommunityFragment extends Fragment implements OnMapReadyCallback {
+/**
+ * Community tab: a live feed of scam reports from other users (newest first, with upvotes)
+ * and a button to report a scam yourself.
+ */
+public class CommunityFragment extends Fragment {
 
     private FragmentCommunityBinding binding;
     private FirebaseFirestore db;
     private String currentUserId;
-    private GoogleMap googleMap;
     private ReportAdapter reportAdapter;
 
     private static final String[] SCAM_TYPES = {
@@ -51,8 +47,8 @@ public class CommunityFragment extends Fragment implements OnMapReadyCallback {
             "Romance Scams", "Investment Fraud", "Other"
     };
 
-    // Vietnam center coordinates for initial map position
-    private static final LatLng VIETNAM_CENTER = new LatLng(16.0, 106.0);
+    // Approximate centre of Vietnam, used when a region has no entry in getRegionCoordinates()
+    private static final double[] VIETNAM_CENTER = {16.0, 106.0};
 
     @Nullable
     @Override
@@ -69,77 +65,9 @@ public class CommunityFragment extends Fragment implements OnMapReadyCallback {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        setupMap();
         setupRecyclerView();
         loadReports();
         setupFab();
-    }
-
-    // ── Map Setup ─────────────────────────────────────────────────
-
-    /**
-     * Embeds a SupportMapFragment into the mapContainer FrameLayout.
-     * When the map is ready, onMapReady() is called automatically.
-     */
-    private void setupMap() {
-        SupportMapFragment mapFragment = SupportMapFragment.newInstance();
-        getChildFragmentManager()
-                .beginTransaction()
-                .replace(R.id.mapContainer, mapFragment)
-                .commit();
-        mapFragment.getMapAsync(this);
-    }
-
-    @Override
-    public void onMapReady(@NonNull GoogleMap map) {
-        googleMap = map;
-
-        // Zoom to Vietnam on load
-        googleMap.moveCamera(
-                CameraUpdateFactory.newLatLngZoom(VIETNAM_CENTER, 5.5f));
-
-        // Disable some controls to keep UI clean
-        googleMap.getUiSettings().setZoomControlsEnabled(true);
-        googleMap.getUiSettings().setMapToolbarEnabled(false);
-
-        // Add pins for all reports already loaded
-        loadMapPins();
-    }
-
-    /**
-     * Queries Firestore for all reports that have lat/lng and adds map pins.
-     * Pin color: red = high-risk scam types, yellow = others.
-     */
-    private void loadMapPins() {
-        db.collection(Constants.COLLECTION_REPORTS)
-                .limit(100)    // Cap at 100 pins to avoid cluttering the map
-                .get()
-                .addOnSuccessListener(querySnapshot -> {
-                    if (googleMap == null) return;
-
-                    for (ScamReport report : querySnapshot.toObjects(ScamReport.class)) {
-                        if (report.getLatitude() == 0 && report.getLongitude() == 0) continue;
-
-                        LatLng position = new LatLng(
-                                report.getLatitude(), report.getLongitude());
-
-                        float pinColor = isHighRiskType(report.getScamType())
-                                ? BitmapDescriptorFactory.HUE_RED
-                                : BitmapDescriptorFactory.HUE_YELLOW;
-
-                        googleMap.addMarker(new MarkerOptions()
-                                .position(position)
-                                .title(report.getScamType())
-                                .snippet(report.getRegion())
-                                .icon(BitmapDescriptorFactory.defaultMarker(pinColor)));
-                    }
-                });
-    }
-
-    private boolean isHighRiskType(String type) {
-        return "Phishing".equals(type) ||
-                "VoIP / Caller ID".equals(type) ||
-                "Investment Fraud".equals(type);
     }
 
     // ── Report Feed ───────────────────────────────────────────────
@@ -247,10 +175,11 @@ public class CommunityFragment extends Fragment implements OnMapReadyCallback {
         report.put("isVerified",  false);
         report.put("reportedAt",  FieldValue.serverTimestamp());
 
-        // Use approximate center coordinates for the region
-        LatLng coords = getRegionCoordinates(region);
-        report.put("latitude",  coords.latitude);
-        report.put("longitude", coords.longitude);
+        // The app no longer shows a map, but reports keep the same fields as before (approximate
+        // centre of the region) so existing data and Firestore rules are unaffected.
+        double[] coords = getRegionCoordinates(region);
+        report.put("latitude",  coords[0]);
+        report.put("longitude", coords[1]);
 
         db.collection(Constants.COLLECTION_REPORTS)
                 .add(report)
@@ -259,7 +188,7 @@ public class CommunityFragment extends Fragment implements OnMapReadyCallback {
                     Toast.makeText(requireContext(),
                             "Report submitted! Thank you for protecting the community. 🛡️",
                             Toast.LENGTH_LONG).show();
-                    // Map pin will appear via the real-time listener refreshing
+                    // The new report shows up in the feed via the real-time listener
                 })
                 .addOnFailureListener(e ->
                         Toast.makeText(requireContext(),
@@ -268,18 +197,18 @@ public class CommunityFragment extends Fragment implements OnMapReadyCallback {
     }
 
     /**
-     * Returns approximate center LatLng for major Vietnamese regions.
-     * Used for placing the map pin when GPS is not requested.
+     * Returns the approximate centre {latitude, longitude} of major Vietnamese regions.
+     * Stored with each report; nothing in the app displays it at the moment.
      */
-    private LatLng getRegionCoordinates(String region) {
+    private double[] getRegionCoordinates(String region) {
         switch (region) {
-            case "Hà Nội":            return new LatLng(21.0285, 105.8542);
-            case "Hồ Chí Minh":       return new LatLng(10.8231, 106.6297);
-            case "Đà Nẵng":           return new LatLng(16.0471, 108.2068);
-            case "Hải Phòng":         return new LatLng(20.8449, 106.6881);
-            case "Cần Thơ":           return new LatLng(10.0452, 105.7469);
-            case "Huế":               return new LatLng(16.4637, 107.5909);
-            case "Nha Trang":         return new LatLng(12.2388, 109.1967);
+            case "Hà Nội":            return new double[]{21.0285, 105.8542};
+            case "Hồ Chí Minh":       return new double[]{10.8231, 106.6297};
+            case "Đà Nẵng":           return new double[]{16.0471, 108.2068};
+            case "Hải Phòng":         return new double[]{20.8449, 106.6881};
+            case "Cần Thơ":           return new double[]{10.0452, 105.7469};
+            case "Huế":               return new double[]{16.4637, 107.5909};
+            case "Nha Trang":         return new double[]{12.2388, 109.1967};
             default:                  return VIETNAM_CENTER;
         }
     }

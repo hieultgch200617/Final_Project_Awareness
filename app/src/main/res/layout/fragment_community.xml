@@ -16,7 +16,7 @@
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            app:title="🗺️ Community Alerts"
+            app:title="📢 Community Alerts"
             app:titleTextColor="@color/white"
             app:titleTextAppearance="@style/ToolbarTitleStyle"/>
 
@@ -31,33 +31,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical">
-
-            <!-- ── Google Map ────────────────────────────────── -->
-            <!-- MapFragment is embedded programmatically in Java -->
-            <FrameLayout
-                android:id="@+id/mapContainer"
-                android:layout_width="match_parent"
-                android:layout_height="240dp"
-                android:background="@color/surface_variant"/>
-
-            <!-- Map legend -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingHorizontal="16dp"
-                android:paddingVertical="8dp"
-                android:background="@color/surface">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="🔴 Malicious  🟡 Suspicious  🟢 Reported"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp"
-                    android:fontFamily="@font/poppins_regular"/>
-
-            </LinearLayout>
 
             <!-- ── Recent Reports Feed ───────────────────────── -->
             <LinearLayout

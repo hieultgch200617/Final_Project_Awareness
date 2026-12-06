@@ -13,7 +13,7 @@ public class ScamReport {
     private String scamType;        // e.g. "Phishing", "VoIP / Caller ID"
     private String description;     // User's description of the scam
     private String region;          // Vietnamese province
-    private double latitude;        // For map pin
+    private double latitude;        // Approx. centre of the region (the app no longer shows a map)
     private double longitude;
     private String reportedBy;      // userId of reporter (not shown publicly)
     private int    upvotes;         // Community upvote count
