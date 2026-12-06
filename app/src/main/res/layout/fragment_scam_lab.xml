@@ -27,6 +27,7 @@
 
     <!-- Scrollable content -->
     <androidx.core.widget.NestedScrollView
+        android:id="@+id/scrollView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         app:layout_behavior="@string/appbar_scrolling_view_behavior">
@@ -79,7 +80,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="👆"
+                            android:text="🔍"
                             android:textSize="20sp"
                             android:layout_marginEnd="8dp"/>
 
@@ -87,7 +88,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Tap the words that look suspicious. Every word is a choice, and 2 wrong taps end the game."
+                            android:text="Read the message, then pick the part that is a red flag. 2 wrong answers end the game."
                             android:textColor="@color/text_primary"
                             android:textSize="13sp"
                             android:fontFamily="@font/poppins_regular"/>
@@ -237,7 +238,7 @@
 
                         </LinearLayout>
 
-                        <!-- Message Body — this TextView has tappable spans injected by Java -->
+                        <!-- Message Body — read-only text; red flags you find get highlighted by Java -->
                         <TextView
                             android:id="@+id/tvMessage"
                             android:layout_width="match_parent"
@@ -254,31 +255,139 @@
 
                 </androidx.cardview.widget.CardView>
 
-                <!-- Feedback snackbar area (shown after each tap) -->
+                <!-- ── The multiple-choice question (filled in by ScamLabFragment) ── -->
                 <TextView
-                    android:id="@+id/tvTapFeedback"
+                    android:id="@+id/tvQuestionLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Question 1 of 3"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp"
+                    android:fontFamily="@font/poppins_medium"/>
+
+                <TextView
+                    android:id="@+id/tvQuestion"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text=""
-                    android:textSize="13sp"
-                    android:fontFamily="@font/poppins_medium"
-                    android:gravity="center"
-                    android:padding="8dp"
-                    android:visibility="invisible"/>
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="14dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="18sp"
+                    android:lineSpacingMultiplier="1.2"
+                    android:fontFamily="@font/poppins_semibold"/>
 
-                <!-- Submit Button -->
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSubmit"
+                    android:id="@+id/btnOption0"
+                    style="@style/Widget.MaterialComponents.Button"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:layout_marginBottom="10dp"
+                    android:gravity="start|center_vertical"
+                    android:textAlignment="viewStart"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:fontFamily="@font/poppins_medium"
+                    app:backgroundTint="@color/surface_variant"
+                    app:cornerRadius="12dp"/>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOption1"
+                    style="@style/Widget.MaterialComponents.Button"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:layout_marginBottom="10dp"
+                    android:gravity="start|center_vertical"
+                    android:textAlignment="viewStart"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:fontFamily="@font/poppins_medium"
+                    app:backgroundTint="@color/surface_variant"
+                    app:cornerRadius="12dp"/>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOption2"
+                    style="@style/Widget.MaterialComponents.Button"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:layout_marginBottom="10dp"
+                    android:gravity="start|center_vertical"
+                    android:textAlignment="viewStart"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:fontFamily="@font/poppins_medium"
+                    app:backgroundTint="@color/surface_variant"
+                    app:cornerRadius="12dp"/>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOption3"
+                    style="@style/Widget.MaterialComponents.Button"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:layout_marginBottom="10dp"
+                    android:gravity="start|center_vertical"
+                    android:textAlignment="viewStart"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:fontFamily="@font/poppins_medium"
+                    app:backgroundTint="@color/surface_variant"
+                    app:cornerRadius="12dp"/>
+
+                <!-- Shown after answering: right/wrong + why it is a red flag -->
+                <androidx.cardview.widget.CardView
+                    android:id="@+id/cardExplanation"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:visibility="gone"
+                    app:cardCornerRadius="12dp"
+                    app:cardElevation="0dp"
+                    app:cardBackgroundColor="@color/surface">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:id="@+id/tvResultLabel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="15sp"
+                            android:fontFamily="@font/poppins_bold"/>
+
+                        <TextView
+                            android:id="@+id/tvExplanation"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp"
+                            android:lineSpacingMultiplier="1.3"
+                            android:fontFamily="@font/poppins_regular"/>
+
+                    </LinearLayout>
+
+                </androidx.cardview.widget.CardView>
+
+                <!-- "Next question" / "See results" (appears after answering) -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnNext"
+                    style="@style/AppButton.Primary"
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
-                    android:text="Submit My Findings"
-                    android:textSize="16sp"
-                    android:textColor="@color/white"
-                    android:fontFamily="@font/poppins_semibold"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="14dp"
                     android:layout_marginBottom="16dp"
-                    app:backgroundTint="@color/brand_navy"
-                    app:cornerRadius="12dp"/>
+                    android:text="Next question"
+                    android:visibility="gone"/>
 
             </LinearLayout>
 

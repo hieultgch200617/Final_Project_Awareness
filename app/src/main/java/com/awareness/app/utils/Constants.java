@@ -51,7 +51,7 @@ public class Constants {
     public static final int XP_PER_LESSON       = 10;
     public static final int XP_PER_SCAM_LAB     = 25;
     public static final int XP_PER_DAILY_QUIZ   = 15;
-    public static final int XP_PER_RED_FLAG     = 5;   // Tapping a red flag in Scam Lab
+    public static final int XP_PER_RED_FLAG     = 5;   // Answering a red-flag question correctly in Scam Lab
 
     // ── Notification Channel ────────────────────────────────────
     public static final String NOTIF_CHANNEL_ID   = "daily_quiz_channel";

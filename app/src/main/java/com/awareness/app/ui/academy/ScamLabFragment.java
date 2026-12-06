@@ -1,26 +1,21 @@
 package com.awareness.app.ui.academy;
 
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.text.SpannableString;
-import android.text.TextPaint;
-import android.text.method.LinkMovementMethod;
 import android.text.Spanned;
 import android.text.style.BackgroundColorSpan;
-import android.text.style.ClickableSpan;
 import android.text.style.ForegroundColorSpan;
-import android.text.style.StrikethroughSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import androidx.annotation.ColorRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.cardview.widget.CardView;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.navigation.Navigation;
@@ -29,6 +24,8 @@ import com.awareness.app.R;
 import com.awareness.app.databinding.FragmentScamLabBinding;
 import com.awareness.app.model.ScamScenario;
 import com.awareness.app.utils.Constants;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.snackbar.Snackbar;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
@@ -37,9 +34,17 @@ import com.google.firebase.firestore.QueryDocumentSnapshot;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
+/**
+ * Scam Lab, multiple-choice version.
+ *
+ * The player reads a fake scam message (plain text, nothing to tap) and answers one question per
+ * red flag: "Which part of the message is a red flag?" with four choices. The rules live in
+ * ScamLabEngine: 2 wrong answers end the game, one hint removes two wrong choices.
+ *
+ * The scenarios in Firestore (collection "scam_scenarios") did not change, so the admin CMS and
+ * every scenario already saved there keep working.
+ */
 public class ScamLabFragment extends Fragment {
 
     private FragmentScamLabBinding binding;
@@ -48,12 +53,15 @@ public class ScamLabFragment extends Fragment {
 
     private ScamLabEngine engine;
 
-    // The SpannableString that makes text tappable
+    // The message as text we can paint highlights on (found / revealed red flags)
     private SpannableString spannableMessage;
 
-    // inputLocked: the game is over, ignore further taps. submitted: the score was already saved.
-    private boolean inputLocked = false;
-    private boolean submitted   = false;
+    // The four answer buttons (btnOption0..3), same pattern as the Daily Quiz
+    private MaterialButton[] optionButtons;
+
+    // answered: the current question has been answered. submitted: the score was already saved.
+    private boolean answered  = false;
+    private boolean submitted = false;
 
     // ── Lifecycle ─────────────────────────────────────────────────
 
@@ -76,6 +84,21 @@ public class ScamLabFragment extends Fragment {
         binding.toolbar.setNavigationOnClickListener(v ->
                 Navigation.findNavController(v).navigateUp());
 
+        optionButtons = new MaterialButton[]{
+                binding.btnOption0, binding.btnOption1, binding.btnOption2, binding.btnOption3};
+        for (int i = 0; i < optionButtons.length; i++) {
+            final int choice = i;
+            optionButtons[i].setOnClickListener(v -> onAnswer(choice));
+        }
+
+        binding.btnHint.setOnClickListener(v -> onHint());
+        binding.btnNext.setOnClickListener(v -> onNext());
+
+        // Result screen buttons
+        binding.btnPlayAgain.setOnClickListener(v -> loadRandomScenario());
+        binding.btnBackToAcademy.setOnClickListener(v ->
+                Navigation.findNavController(requireView()).navigateUp());
+
         loadRandomScenario();
     }
 
@@ -96,6 +119,8 @@ public class ScamLabFragment extends Fragment {
                 .whereEqualTo("published", true)
                 .get()
                 .addOnSuccessListener(querySnapshot -> {
+                    if (binding == null) return;   // the player left the screen while loading
+
                     List<ScamScenario> scenarios = new ArrayList<>();
                     for (QueryDocumentSnapshot doc : querySnapshot) {
                         ScamScenario s = doc.toObject(ScamScenario.class);
@@ -113,6 +138,7 @@ public class ScamLabFragment extends Fragment {
                     }
                 })
                 .addOnFailureListener(e -> {
+                    if (binding == null) return;
                     // Network error — fall back to demo scenario
                     startGame(buildDemoScenario());
                 });
@@ -121,22 +147,21 @@ public class ScamLabFragment extends Fragment {
     // ── Game Start ────────────────────────────────────────────────
 
     /**
-     * Initializes the game engine with a scenario and renders the UI.
+     * Builds the game engine for a scenario and shows the first question.
      */
     private void startGame(ScamScenario scenario) {
-        engine = new ScamLabEngine(scenario);
-        inputLocked = false;
-        submitted   = false;
-        binding.btnHint.setEnabled(true);      // were left disabled after a previous round
-        binding.btnHint.setAlpha(1f);
-        binding.btnSubmit.setEnabled(true);
-        binding.tvTapFeedback.setVisibility(View.INVISIBLE);
+        ScamLabEngine newEngine = new ScamLabEngine(scenario);
+        if (newEngine.getTotalFlags() == 0) {
+            // A scenario whose red flags can't be found in its message can't be played: use the demo
+            newEngine = new ScamLabEngine(buildDemoScenario());
+        }
+        engine    = newEngine;
+        submitted = false;
 
-        renderScenarioHeader(scenario);
-        renderMessageWithTappableSpans(scenario);
-        updateFlagCounter();
-        updateLives();
-        setupGameButtons();
+        ScamScenario playing = engine.getScenario();
+        renderScenarioHeader(playing);
+        renderMessage(playing);
+        showQuestion();
 
         showState(GameState.PLAYING);
     }
@@ -145,7 +170,7 @@ public class ScamLabFragment extends Fragment {
      * Fills in the sender header (avatar letter, name, type badge).
      */
     private void renderScenarioHeader(ScamScenario scenario) {
-        String sender = scenario.getSenderLabel() != null
+        String sender = scenario.getSenderLabel() != null && !scenario.getSenderLabel().isEmpty()
                 ? scenario.getSenderLabel() : "Unknown";
 
         // First letter of sender for the avatar circle
@@ -164,186 +189,169 @@ public class ScamLabFragment extends Fragment {
     }
 
     /**
-     * The most important rendering function.
-     *
-     * EVERY WORD of the message becomes its own tappable span (WordSpan), so any part of the message
-     * can be chosen. Red-flag words are NOT underlined or marked in any way, because that would give
-     * the answers away.
-     *
-     * Why ClickableSpan + LinkMovementMethod: the previous version used a custom OnTouchListener that
-     * only reacted to ACTION_UP but never accepted ACTION_DOWN. Android only delivers the finger-lift
-     * to a view that accepted the touch-down, so taps were silently ignored. LinkMovementMethod
-     * handles the whole touch sequence (and works inside a ScrollView).
+     * Shows the scam message as plain, read-only text. Red-flag words are NOT marked, because that
+     * would give the answers away. Flags the player finds (or that get revealed after a wrong
+     * answer) are painted later by highlightFlag().
      */
-    private void renderMessageWithTappableSpans(ScamScenario scenario) {
+    private void renderMessage(ScamScenario scenario) {
         String message = scenario.getMessage() != null ? scenario.getMessage() : "";
         spannableMessage = new SpannableString(message);
+        binding.tvMessage.setText(spannableMessage);
+    }
 
-        Matcher word = Pattern.compile("\\S+").matcher(message);   // a "word" = anything between spaces
-        while (word.find()) {
+    // ── Questions ─────────────────────────────────────────────────
+
+    /** Puts the engine's current question on screen with fresh, clickable answer buttons. */
+    private void showQuestion() {
+        ScamLabEngine.Question q = engine.getCurrentQuestion();
+        answered = false;
+
+        binding.tvQuestionLabel.setText(
+                "Question " + engine.getQuestionNumber() + " of " + engine.getTotalFlags());
+        binding.tvQuestion.setText(q.prompt);
+
+        for (int i = 0; i < optionButtons.length; i++) {
+            MaterialButton button = optionButtons[i];
+            if (i < q.options.size()) {
+                button.setVisibility(View.VISIBLE);
+                button.setText(q.options.get(i));
+                button.setEnabled(true);
+                button.setAlpha(1f);
+                styleOption(button, R.color.surface_variant, R.color.text_primary);
+            } else {
+                button.setVisibility(View.GONE);
+            }
+        }
+
+        binding.cardExplanation.setVisibility(View.GONE);
+        binding.btnNext.setVisibility(View.GONE);
+
+        setHintEnabled(engine.canUseHint());
+        updateFlagCounter();
+        updateLives();
+
+        // Back to the top so the player reads the message first
+        binding.scrollView.post(() -> {
+            if (binding != null) binding.scrollView.smoothScrollTo(0, 0);
+        });
+    }
+
+    /**
+     * The player tapped one of the four choices. Colours the buttons, reveals where the red flag
+     * was in the message, and shows why it is a red flag. A wrong answer costs a life.
+     */
+    private void onAnswer(int chosen) {
+        if (binding == null || answered) return;
+        answered = true;
+
+        ScamLabEngine.Question q = engine.getCurrentQuestion();
+        boolean correct = engine.submitAnswer(chosen);
+
+        // Right answer turns green; a wrong choice turns red
+        styleOption(optionButtons[q.correctIndex], R.color.guardian_green, R.color.white);
+        if (!correct) styleOption(optionButtons[chosen], R.color.error_red, R.color.white);
+
+        // Show where it is in the message: solid red if found, amber if the player missed it
+        highlightFlag(q.flag, correct);
+
+        String name = q.flag.getLabel() != null && !q.flag.getLabel().isEmpty()
+                ? q.flag.getLabel() : "Red flag";
+        String why  = q.flag.getExplanation() != null ? q.flag.getExplanation() : "";
+
+        if (correct) {
+            binding.tvResultLabel.setText("✅ Correct: " + name);
+            binding.tvExplanation.setText(why);
+        } else {
+            int lives = engine.getLivesLeft();
+            String livesText = lives == 0 ? "Game over!"
+                    : lives + (lives == 1 ? " life left." : " lives left.");
+            binding.tvResultLabel.setText("❌ Not quite. " + livesText);
+            binding.tvExplanation.setText(
+                    "The red flag was “" + q.getCorrectText() + "” (" + name + ").\n\n" + why);
+        }
+        binding.tvResultLabel.setTextColor(ContextCompat.getColor(requireContext(),
+                correct ? R.color.guardian_green : R.color.error_red));
+        binding.cardExplanation.setVisibility(View.VISIBLE);
+
+        binding.btnNext.setText(engine.isFinished() ? "See results" : "Next question");
+        binding.btnNext.setVisibility(View.VISIBLE);
+
+        setHintEnabled(false);
+        updateFlagCounter();
+        updateLives();
+
+        // Bring the explanation and the Next button into view
+        binding.scrollView.post(() -> {
+            if (binding != null) binding.scrollView.fullScroll(View.FOCUS_DOWN);
+        });
+    }
+
+    /** Hint: crosses out two wrong choices (once per game, costs 5 XP). */
+    private void onHint() {
+        if (binding == null || engine == null || answered) return;
+
+        if (!engine.canUseHint()) {
+            showMessage("No hints left!");
+            return;
+        }
+        int[] removed = engine.useHint();
+        if (removed == null) {
+            showMessage("No hint is possible for this question.");
+            return;
+        }
+        for (int index : removed) {
+            optionButtons[index].setEnabled(false);
+            optionButtons[index].setAlpha(0.3f);
+        }
+        setHintEnabled(false);
+        showMessage("💡 " + removed.length + (removed.length == 1 ? " wrong choice" : " wrong choices")
+                + " crossed out (-5 XP)");
+    }
+
+    /** "Next question" moves on; "See results" (after the last question or game over) ends the game. */
+    private void onNext() {
+        if (binding == null || engine == null || !answered) return;
+
+        if (engine.isFinished()) {
+            submitGame();
+        } else {
+            engine.nextQuestion();
+            showQuestion();
+        }
+    }
+
+    private void styleOption(MaterialButton button, @ColorRes int background, @ColorRes int text) {
+        button.setBackgroundTintList(ColorStateList.valueOf(
+                ContextCompat.getColor(requireContext(), background)));
+        button.setTextColor(ContextCompat.getColor(requireContext(), text));
+    }
+
+    private void setHintEnabled(boolean enabled) {
+        binding.btnHint.setEnabled(enabled);
+        binding.btnHint.setAlpha(enabled ? 1f : 0.5f);
+    }
+
+    /**
+     * Paints a red flag in the message after its question is answered.
+     * Found: red background, white text. Missed: amber background (so the player sees where it was).
+     */
+    private void highlightFlag(ScamScenario.RedFlag flag, boolean found) {
+        int start = flag.getStart();
+        int end   = flag.getEnd();
+        if (start < 0 || end <= start || end > spannableMessage.length()) return;
+
+        if (found) {
             spannableMessage.setSpan(
-                    new WordSpan(word.start(), word.end()),
-                    word.start(), word.end(),
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    new BackgroundColorSpan(ContextCompat.getColor(requireContext(), R.color.error_red)),
+                    start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            spannableMessage.setSpan(new ForegroundColorSpan(Color.WHITE),
+                    start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        } else {
+            spannableMessage.setSpan(
+                    new BackgroundColorSpan(ContextCompat.getColor(requireContext(), R.color.xp_gold)),
+                    start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-
         binding.tvMessage.setText(spannableMessage);
-        binding.tvMessage.setMovementMethod(LinkMovementMethod.getInstance());
-
-        // The soft blue flash while a word is pressed
-        int blue = ContextCompat.getColor(requireContext(), R.color.brand_blue);
-        binding.tvMessage.setHighlightColor((blue & 0x00FFFFFF) | 0x40000000);
-    }
-
-    /** One tappable word. Keeps the normal text colour (no link blue, no underline). */
-    private class WordSpan extends ClickableSpan {
-        private final int start;
-        private final int end;
-
-        WordSpan(int start, int end) {
-            this.start = start;
-            this.end   = end;
-        }
-
-        @Override
-        public void onClick(@NonNull View widget) {
-            handleSegmentTap(start, end);
-        }
-
-        @Override
-        public void updateDrawState(@NonNull TextPaint ds) {
-            ds.setUnderlineText(false);   // don't change colour: the message must look like plain text
-        }
-    }
-
-    /**
-     * Called after every tap on a word. Asks the engine what the tap was, then updates the screen.
-     * The game ends (and the score is finalized) when all flags are found OR on the 2nd wrong word.
-     */
-    private void handleSegmentTap(int start, int end) {
-        if (inputLocked || binding == null) return;
-
-        int result = engine.onSegmentTapped(start, end);
-
-        if (result >= 0) {
-            // ✅ New red flag found!
-            ScamScenario.RedFlag flag = engine.getScenario().getRedFlags().get(result);
-            highlightFoundFlag(flag, result);
-            updateFlagCounter();
-
-            if (engine.allFlagsFound()) {
-                showTapFeedback("🎉 You found every red flag!", true);
-                finishGameSoon();
-            } else {
-                showTapFeedback("🚩 Red Flag Found: " + flag.getLabel(), true);
-            }
-
-        } else if (result == ScamLabEngine.RESULT_WRONG) {
-            // ❌ Not a red flag: cross the word out and use up a life
-            markWrongWord(start, end);
-            updateLives();
-
-            if (engine.getLivesLeft() == 0) {
-                showTapFeedback("❌ Second wrong tap. Game over!", false);
-                finishGameSoon();
-            } else {
-                showTapFeedback("❌ Not a red flag. " + engine.getLivesLeft()
-                        + (engine.getLivesLeft() == 1 ? " life left!" : " lives left!"), false);
-            }
-
-        } else if (result == ScamLabEngine.RESULT_ALREADY_FOUND) {
-            showTapFeedback("Already flagged!", false);
-
-        } else if (result == ScamLabEngine.RESULT_ALREADY_WRONG) {
-            showTapFeedback("You already tried that word.", false);
-        }
-    }
-
-    /** Locks the message, shows the last feedback for a moment, then finalizes the score. */
-    private void finishGameSoon() {
-        inputLocked = true;
-        binding.btnHint.setEnabled(false);
-        binding.btnSubmit.setEnabled(false);
-        new Handler(Looper.getMainLooper()).postDelayed(this::submitGame, 1200);
-    }
-
-    /** Strikes through a wrongly tapped word, on a faint red background. */
-    private void markWrongWord(int start, int end) {
-        int red = ContextCompat.getColor(requireContext(), R.color.error_red);
-        spannableMessage.setSpan(new BackgroundColorSpan((red & 0x00FFFFFF) | 0x33000000),
-                start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        spannableMessage.setSpan(new StrikethroughSpan(),
-                start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        spannableMessage.setSpan(
-                new ForegroundColorSpan(ContextCompat.getColor(requireContext(), R.color.text_secondary)),
-                start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        binding.tvMessage.setText(spannableMessage);
-    }
-
-    /**
-     * Visually highlights a found red flag in the message text.
-     * Changes the background to red and text to white.
-     */
-    private void highlightFoundFlag(ScamScenario.RedFlag flag, int flagIndex) {
-        // Red background highlight
-        spannableMessage.setSpan(
-                new BackgroundColorSpan(
-                        ContextCompat.getColor(requireContext(), R.color.error_red)),
-                flag.getStart(), flag.getEnd(),
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        );
-        // White text on red background
-        spannableMessage.setSpan(
-                new ForegroundColorSpan(Color.WHITE),
-                flag.getStart(), flag.getEnd(),
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        );
-        binding.tvMessage.setText(spannableMessage);
-    }
-
-    /**
-     * Highlights a hinted flag with a yellow/amber background (softer than red).
-     */
-    private void highlightHintedFlag(ScamScenario.RedFlag flag) {
-        spannableMessage.setSpan(
-                new BackgroundColorSpan(
-                        ContextCompat.getColor(requireContext(), R.color.xp_gold)),
-                flag.getStart(), flag.getEnd(),
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        );
-        binding.tvMessage.setText(spannableMessage);
-    }
-
-    // ── Button Setup ──────────────────────────────────────────────
-
-    private void setupGameButtons() {
-        // Hint button
-        binding.btnHint.setOnClickListener(v -> {
-            if (!engine.canUseHint()) {
-                showTapFeedback("No hints left!", false);
-                return;
-            }
-            ScamScenario.RedFlag hinted = engine.useHint();
-            if (hinted != null) {
-                highlightHintedFlag(hinted);
-                showTapFeedback("💡 Hint: Look at the highlighted area!", false);
-                binding.btnHint.setEnabled(false);
-                binding.btnHint.setAlpha(0.5f);
-            }
-        });
-
-        // Submit button
-        binding.btnSubmit.setOnClickListener(v -> submitGame());
-
-        // Play Again (in result state)
-        binding.btnPlayAgain.setOnClickListener(v -> {
-            showState(GameState.LOADING);
-            loadRandomScenario();
-        });
-
-        // Back to Academy (in result state)
-        binding.btnBackToAcademy.setOnClickListener(v ->
-                Navigation.findNavController(requireView()).navigateUp());
     }
 
     // ── Game Submission ───────────────────────────────────────────
@@ -354,8 +362,7 @@ public class ScamLabFragment extends Fragment {
      */
     private void submitGame() {
         if (binding == null || submitted) return;   // screen closed, or already finalized
-        submitted   = true;
-        inputLocked = true;
+        submitted = true;
 
         int xpEarned = engine.calculateXpEarned();
         saveScoreToFirestore(xpEarned);
@@ -365,6 +372,7 @@ public class ScamLabFragment extends Fragment {
     /**
      * Saves the Scam Lab score to Firestore.
      * Adds XP to the user and logs the play in a sub-collection.
+     * (Same fields as the tap version: "mistakes" now counts wrong answers.)
      */
     private void saveScoreToFirestore(int xpEarned) {
         if (xpEarned <= 0) return;
@@ -415,6 +423,10 @@ public class ScamLabFragment extends Fragment {
         }
 
         showState(GameState.RESULT);
+
+        binding.scrollView.post(() -> {
+            if (binding != null) binding.scrollView.scrollTo(0, 0);
+        });
     }
 
     /**
@@ -459,7 +471,7 @@ public class ScamLabFragment extends Fragment {
         binding.progressFlags.setProgress(progress, true);
     }
 
-    /** ❤️❤️ → ❤️🖤 → 🖤🖤 : lives left (a wrong word costs one). */
+    /** ❤️❤️ → ❤️🖤 → 🖤🖤 : lives left (a wrong answer costs one). */
     private void updateLives() {
         StringBuilder hearts = new StringBuilder();
         for (int i = 0; i < ScamLabEngine.MAX_MISTAKES; i++) {
@@ -468,19 +480,10 @@ public class ScamLabFragment extends Fragment {
         binding.tvLives.setText(hearts.toString());
     }
 
-    /**
-     * Shows a brief feedback message after each tap.
-     * Fades out automatically after 1.5 seconds.
-     */
-    private void showTapFeedback(String message, boolean isSuccess) {
-        binding.tvTapFeedback.setText(message);
-        binding.tvTapFeedback.setTextColor(ContextCompat.getColor(requireContext(),
-                isSuccess ? R.color.guardian_green : R.color.text_secondary));
-        binding.tvTapFeedback.setVisibility(View.VISIBLE);
-
-        new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            if (binding != null) binding.tvTapFeedback.setVisibility(View.INVISIBLE);
-        }, 1500);
+    /** A short message at the bottom of the screen (used for hint feedback). */
+    private void showMessage(String message) {
+        if (binding == null) return;
+        Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_SHORT).show();
     }
 
     // Game screen states
@@ -501,12 +504,13 @@ public class ScamLabFragment extends Fragment {
      * A hardcoded demo scenario used as a fallback when Firestore has no published scenarios.
      *
      * Red flags are given by their exact words, and the game locates them in the message itself
-     * (see ScamLabEngine.resolveFlagPositions). The original version used hand-counted character
-     * numbers that were off by 6-21 characters, so the real URL / OTP words weren't inside the flags.
+     * (see ScamLabEngine.resolveFlagPositions). Every red flag becomes one multiple-choice
+     * question; the wrong choices are cut from the harmless parts of this same message.
      *
      * To add scenarios to Firestore (collection "scam_scenarios", published = true), copy this shape:
      *   message, title, category, scenarioType, senderLabel, xpReward, and redFlags: an array of
      *   {text: "exact words", label: "...", explanation: "..."}
+     * (Or use Admin → Content → Scam Lab, which writes exactly this shape.)
      */
     private ScamScenario buildDemoScenario() {
         ScamScenario s = new ScamScenario();

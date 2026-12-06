@@ -18,7 +18,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Players read a fake scam message and tap the suspicious words. 2 wrong taps end the game."
+            android:text="Players read a fake scam message, then answer one multiple-choice question per red flag: “Which part is a red flag?” For each flag you can type your own wrong choices; any you leave out are cut automatically from the harmless parts of the message, so keep some ordinary sentences in it. 2 wrong answers end the game."
             android:textColor="@color/text_secondary"
             android:textSize="12sp"
             android:fontFamily="@font/poppins_regular"/>

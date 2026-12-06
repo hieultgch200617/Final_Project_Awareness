@@ -68,13 +68,6 @@
             </intent-filter>
         </service>
 
-        <!-- ── Google Maps API Key ──────────────────────────────── -->
-        <!-- Key comes from local.properties (MAPS_API_KEY=...) via manifestPlaceholders.
-             Restrict it in Google Cloud Console to this app's package + SHA-1. -->
-        <meta-data
-            android:name="com.google.android.geo.API_KEY"
-            android:value="${MAPS_API_KEY}" />
-
     </application>
 
 </manifest>

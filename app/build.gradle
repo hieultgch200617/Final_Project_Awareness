@@ -25,15 +25,14 @@ android {
         applicationId "com.awareness.app"
         minSdk 26                   // Android 8.0+
         targetSdk 36
-        versionCode 1
-        versionName "1.0"
+        versionCode 3
+        versionName "1.2"
 
-        // Injected from local.properties -> BuildConfig / AndroidManifest
+        // Injected from local.properties -> BuildConfig
         buildConfigField 'String', 'SAFE_BROWSING_API_KEY',
                 "\"${localProps.getProperty('SAFE_BROWSING_API_KEY', '')}\""
         buildConfigField 'String', 'IPQS_API_KEY',
                 "\"${localProps.getProperty('IPQS_API_KEY', '')}\""
-        manifestPlaceholders = [MAPS_API_KEY: localProps.getProperty('MAPS_API_KEY', '')]
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -99,10 +98,6 @@ dependencies {
 
     // Gson for converting JSON responses to Java objects
     implementation 'com.google.code.gson:gson:2.10.1'
-
-    // ── Maps (Community Alert Map) ──────────────────────────────
-    implementation 'com.google.android.gms:play-services-maps:18.2.0'
-    implementation 'com.google.android.gms:play-services-location:21.2.0'
 
     // ── UI Extras ───────────────────────────────────────────────
     // Circle image views for profile pictures & avatars
