@@ -2,6 +2,7 @@ package com.awareness.app.adapter;
 
 import android.text.format.DateUtils;
 import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
@@ -12,6 +13,7 @@ import com.awareness.app.R;
 import com.awareness.app.databinding.ItemPhoneEntryBinding;
 import com.awareness.app.model.PhoneEntry;
 import com.awareness.app.model.SiteEntry;
+import com.awareness.app.repository.GuardianRepository;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +26,7 @@ public class SiteEntryAdapter extends RecyclerView.Adapter<SiteEntryAdapter.Site
 
     public interface Listener {
         void onOpen(SiteEntry entry);
+        void onMove(SiteEntry entry);       // choose another list (your own lists only)
         void onRemove(SiteEntry entry);
     }
 
@@ -94,9 +97,15 @@ public class SiteEntryAdapter extends RecyclerView.Adapter<SiteEntryAdapter.Site
                     ? DateUtils.getRelativeTimeSpanString(e.getCheckedAt().getTime(),
                             System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
                     : "just now";
+            boolean moved = !serverMode && GuardianRepository.isMovedByUser(e.getList(), e.getRating());
             b.tvWhen.setText(serverMode
                     ? "Added to the server list  ·  " + when
-                    : "Checked " + times + (times == 1 ? " time" : " times") + "  ·  last " + when);
+                    : "Checked " + times + (times == 1 ? " time" : " times") + "  ·  last " + when
+                            + (moved ? "  ·  moved by you" : ""));
+
+            // The server list is create-only (see firestore.rules), so only your own lists can be moved
+            b.btnMove.setVisibility(serverMode ? View.GONE : View.VISIBLE);
+            b.btnMove.setOnClickListener(v -> listener.onMove(e));
 
             b.getRoot().setOnClickListener(v -> listener.onOpen(e));
             b.btnRemove.setOnClickListener(v -> listener.onRemove(e));

@@ -4,6 +4,7 @@ import android.net.Uri;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.awareness.app.BuildConfig;
 import com.awareness.app.network.ApiConstants;
@@ -15,6 +16,8 @@ import com.awareness.app.network.SafeBrowsingResponse;
 import com.awareness.app.utils.Constants;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.DocumentReference;
+import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.SetOptions;
@@ -50,14 +53,25 @@ public class GuardianRepository {
 
     private static final String TAG = "GuardianRepository";
 
-    public interface UrlScanCallback {
-        void onResult(String rating, String threatType);  // SAFE / SUSPICIOUS / MALICIOUS
-        void onError(String message);
+    /**
+     * Told where a checked number / website ended up in the user's lists, a moment after the result.
+     * keptYourChoice is true when the user had moved it to another list by hand and the new check
+     * gave the same rating, so it was left where they put it.
+     */
+    public interface ListFiledListener {
+        void onFiled(String list, boolean keptYourChoice);
     }
 
-    public interface PhoneCheckCallback {
+    public interface UrlScanCallback extends ListFiledListener {
+        void onResult(String rating, String threatType);  // SAFE / SUSPICIOUS / MALICIOUS
+        void onError(String message);
+        @Override default void onFiled(String list, boolean keptYourChoice) { }   // optional
+    }
+
+    public interface PhoneCheckCallback extends ListFiledListener {
         void onResult(PhoneCheckResponse response);
         void onError(String message);
+        @Override default void onFiled(String list, boolean keptYourChoice) { }   // optional
     }
 
     /** Result of a health probe against Safe Browsing (used by Admin -> API Health). */
@@ -117,7 +131,7 @@ public class GuardianRepository {
                         }
 
                         logScanToFirestore("url", url, rating);
-                        saveSiteListEntry(url, rating, threatType);   // file it under black / gray / white
+                        saveSiteListEntry(url, rating, threatType, callback);   // file it under black / gray / white
                         callback.onResult(rating, threatType);
                     }
 
@@ -197,7 +211,7 @@ public class GuardianRepository {
 
                         phoneCache.put(digits, body);
                         logScanToFirestore("phone", e164, body.getAppRating());
-                        savePhoneListEntry(e164, body);     // file it under black / gray / white
+                        savePhoneListEntry(e164, body, callback);     // file it under black / gray / white
                         callback.onResult(body);
                     }
 
@@ -265,15 +279,50 @@ public class GuardianRepository {
         return null;
     }
 
+    public static boolean isMovedByUser(@Nullable String list, @Nullable String rating) {
+        String expected = listNameFor(rating);
+        return list != null && expected != null && !list.equals(expected);
+    }
+
+    public static boolean shouldKeepMove(@Nullable String oldList, @Nullable String oldRating,
+                                         @Nullable String newRating) {
+        return newRating != null && newRating.equals(oldRating) && isMovedByUser(oldList, oldRating);
+    }
+
+    private void writeUserListEntry(DocumentReference ref, Map<String, Object> entry, String list,
+                                    String rating, @Nullable ListFiledListener listener) {
+        ref.get().addOnCompleteListener(task -> {
+            Map<String, Object> data = new HashMap<>(entry);
+            String filedIn = list;
+            boolean kept = false;
+
+            if (task.isSuccessful() && task.getResult() != null && task.getResult().exists()) {
+                DocumentSnapshot old = task.getResult();
+                if (shouldKeepMove(old.getString("list"), old.getString("rating"), rating)) {
+                    kept = true;
+                    filedIn = old.getString("list");
+                    data.remove("list");           // leave the user's choice as it is
+                }
+            }
+
+            ref.set(data, SetOptions.merge())
+                    .addOnFailureListener(e -> {
+                        if (BuildConfig.DEBUG) Log.w(TAG, "Couldn't save list entry", e);
+                    });
+            if (listener != null) listener.onFiled(filedIn, kept);
+        });
+    }
+
     /**
      * Saves the number and its details to users/{uid}/phone_lists/{digits}. The id is the number's
      * digits, so checking the same number again UPDATES the entry (moving it to another list if its
-     * rating changed) and bumps its check counter. Private to the user: see firestore.rules.
+     * rating changed, unless the user moved it by hand and the rating is the same) and bumps its
+     * check counter. Private to the user: see firestore.rules.
      *
      * Fire-and-forget on purpose: Firestore keeps the write on the device and sends it when the
      * connection allows, so a slow network never delays the result screen.
      */
-    private void savePhoneListEntry(String e164, PhoneCheckResponse r) {
+    private void savePhoneListEntry(String e164, PhoneCheckResponse r, @Nullable ListFiledListener listener) {
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         String rating = r.getAppRating();
         String list = listNameFor(rating);
@@ -295,12 +344,9 @@ public class GuardianRepository {
         entry.put("checkedAt",   FieldValue.serverTimestamp());
         entry.put("checkCount",  FieldValue.increment(1));
 
-        db.collection(Constants.COLLECTION_USERS).document(user.getUid())
-                .collection("phone_lists").document(e164.substring(1))
-                .set(entry, SetOptions.merge())
-                .addOnFailureListener(e -> {
-                    if (BuildConfig.DEBUG) Log.w(TAG, "Couldn't save phone list entry", e);
-                });
+        writeUserListEntry(db.collection(Constants.COLLECTION_USERS).document(user.getUid())
+                        .collection("phone_lists").document(e164.substring(1)),
+                entry, list, rating, listener);
 
         // Also add it to the server's private list (admin-only), if it isn't there yet
         saveServerListEntry(e164, rating, list, r, signals);
@@ -406,7 +452,8 @@ public class GuardianRepository {
      *   users/{uid}/site_lists/{hash}  : updated on every check (list may change, counter goes up)
      *   server_site_lists/{hash}       : created once, never updated, admin-only (see firestore.rules)
      */
-    private void saveSiteListEntry(String scannedUrl, String rating, String threatType) {
+    private void saveSiteListEntry(String scannedUrl, String rating, String threatType,
+                                   @Nullable ListFiledListener listener) {
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         String list = listNameFor(rating);
         String url = listUrlFor(scannedUrl);
@@ -425,12 +472,9 @@ public class GuardianRepository {
         entry.put("checkedAt",  FieldValue.serverTimestamp());
         entry.put("checkCount", FieldValue.increment(1));
 
-        db.collection(Constants.COLLECTION_USERS).document(user.getUid())
-                .collection("site_lists").document(key)
-                .set(entry, SetOptions.merge())
-                .addOnFailureListener(e -> {
-                    if (BuildConfig.DEBUG) Log.w(TAG, "Couldn't save site list entry", e);
-                });
+        writeUserListEntry(db.collection(Constants.COLLECTION_USERS).document(user.getUid())
+                        .collection("site_lists").document(key),
+                entry, list, rating, listener);
 
         // Server list: created once, so a plain set(). A second write for the same address is refused
         // by the rules (no updates), which is expected and ignored.

@@ -57,15 +57,33 @@
 
         </LinearLayout>
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnRemove"
-            style="@style/Widget.MaterialComponents.Button.TextButton"
+        <!-- Move (between Blacklist / Graylist / Whitelist) above Remove -->
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Remove"
-            android:textColor="@color/error_red"
-            android:textSize="12sp"
-            android:fontFamily="@font/poppins_semibold"/>
+            android:orientation="vertical">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnMove"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Move"
+                android:textColor="@color/brand_blue"
+                android:textSize="12sp"
+                android:fontFamily="@font/poppins_semibold"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRemove"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Remove"
+                android:textColor="@color/error_red"
+                android:textSize="12sp"
+                android:fontFamily="@font/poppins_semibold"/>
+
+        </LinearLayout>
 
     </LinearLayout>
 

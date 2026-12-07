@@ -16,6 +16,7 @@ import com.awareness.app.adapter.SiteEntryAdapter;
 import com.awareness.app.databinding.SheetListsBinding;
 import com.awareness.app.model.PhoneEntry;
 import com.awareness.app.model.SiteEntry;
+import com.awareness.app.repository.GuardianRepository;
 import com.awareness.app.utils.Constants;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
@@ -126,10 +127,12 @@ public final class ListsSheet {
 
         phoneAdapter = new PhoneEntryAdapter(new PhoneEntryAdapter.Listener() {
             @Override public void onOpen(PhoneEntry entry)   { showPhoneDetails(entry); }
+            @Override public void onMove(PhoneEntry entry)   { chooseListForPhone(entry); }
             @Override public void onRemove(PhoneEntry entry) { confirmRemovePhone(entry); }
         }, serverMode);
         siteAdapter = new SiteEntryAdapter(new SiteEntryAdapter.Listener() {
             @Override public void onOpen(SiteEntry entry)   { showSiteDetails(entry); }
+            @Override public void onMove(SiteEntry entry)   { chooseListForSite(entry); }
             @Override public void onRemove(SiteEntry entry) { confirmRemoveSite(entry); }
         }, serverMode);
 
@@ -309,7 +312,8 @@ public final class ListsSheet {
         String when = relative(e.getCheckedAt());
 
         StringBuilder sb = new StringBuilder();
-        sb.append("List:  ").append(index >= 0 ? LIST_NAMES[index] : "—").append('\n');
+        sb.append("List:  ").append(index >= 0 ? LIST_NAMES[index] : "—")
+                .append(movedNote(e.getList(), e.getRating())).append('\n');
         sb.append("Result:  ").append(e.getRating() != null ? e.getRating() : "—").append('\n');
         sb.append("Fraud score:  ")
                 .append(e.getFraudScore() != null ? e.getFraudScore() + " / 100" : "not available").append('\n');
@@ -337,7 +341,8 @@ public final class ListsSheet {
         String when = relative(e.getCheckedAt());
 
         StringBuilder sb = new StringBuilder();
-        sb.append("List:  ").append(index >= 0 ? LIST_NAMES[index] : "—").append('\n');
+        sb.append("List:  ").append(index >= 0 ? LIST_NAMES[index] : "—")
+                .append(movedNote(e.getList(), e.getRating())).append('\n');
         sb.append("Result:  ").append(e.getRating() != null ? e.getRating() : "—").append('\n');
         sb.append("Threat:  ").append(SiteEntryAdapter.describeThreat(e.getThreatType())).append('\n');
         sb.append("Website:  ").append(nonEmpty(e.getHost())).append('\n');
@@ -363,6 +368,80 @@ public final class ListsSheet {
             sb.append("\n\nChecked ").append(times).append(times == 1 ? " time" : " times")
                     .append(", last ").append(when).append('.');
         }
+    }
+
+
+    private void chooseListForPhone(PhoneEntry e) {
+        if (serverMode || e.getId() == null) return;
+        chooseList(e.getNumber() != null ? e.getNumber() : e.getId(), e.getList(), e.getRating(),
+                target -> moveTo(phoneCollection, e.getId(), target));
+    }
+
+    private void chooseListForSite(SiteEntry e) {
+        if (serverMode || e.getId() == null) return;
+        chooseList(e.getUrl() != null ? e.getUrl() : e.getId(), e.getList(), e.getRating(),
+                target -> moveTo(siteCollection, e.getId(), target));
+    }
+
+    private void chooseList(String what, @Nullable String currentList, @Nullable String rating,
+                            java.util.function.Consumer<String> move) {
+        int current = indexOfList(currentList);
+        List<Integer> targets = new ArrayList<>();
+        for (int i = 0; i < LISTS.length; i++) if (i != current) targets.add(i);
+
+        String[] labels = new String[targets.size()];
+        for (int k = 0; k < labels.length; k++) labels[k] = TITLES[targets.get(k)];
+
+        new MaterialAlertDialogBuilder(context)
+                .setTitle("Move " + shorten(what, 36) + " to…")
+                .setItems(labels, (d, which) -> {
+                    String target = LISTS[targets.get(which)];
+                    if (isRiskyForWhitelist(target, rating)) {
+                        confirmWhitelistRisky(what, rating, () -> move.accept(target));
+                    } else {
+                        move.accept(target);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Whitelisting something the scan called MALICIOUS or SUSPICIOUS deserves a second look. */
+    private static boolean isRiskyForWhitelist(String target, @Nullable String rating) {
+        String expected = GuardianRepository.listNameFor(rating);
+        return PhoneEntry.LIST_WHITE.equals(target)
+                && (PhoneEntry.LIST_BLACK.equals(expected) || PhoneEntry.LIST_GRAY.equals(expected));
+    }
+
+    private void confirmWhitelistRisky(String what, @Nullable String rating, Runnable move) {
+        new MaterialAlertDialogBuilder(context)
+                .setTitle("Move to Whitelist?")
+                .setMessage(what + " was rated " + rating + " when it was checked.\n\n"
+                        + "Moving it to your Whitelist only changes your own list. It does not make it safe.")
+                .setPositiveButton("Move anyway", (d, w) -> move.run())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void moveTo(CollectionReference collection, String id, String targetList) {
+        int index = indexOfList(targetList);
+        collection.document(id).update("list", targetList)
+                .addOnFailureListener(err -> Toast.makeText(context,
+                        "Couldn't move it: " + err.getMessage(), Toast.LENGTH_SHORT).show());
+        // The lists refresh by themselves (they listen to Firestore); if the server refuses the
+        // change, the entry jumps back and the message above explains why.
+        Toast.makeText(context, "Moved to your " + (index >= 0 ? LIST_NAMES[index] : targetList),
+                Toast.LENGTH_SHORT).show();
+    }
+
+    /** "  (moved by you; the scan said MALICIOUS)" for an entry the user filed by hand, else "". */
+    private String movedNote(@Nullable String list, @Nullable String rating) {
+        return !serverMode && GuardianRepository.isMovedByUser(list, rating)
+                ? "  (moved by you; the scan said " + rating + ")" : "";
+    }
+
+    private static String shorten(String s, int max) {
+        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
     }
 
     // ── Removing ──────────────────────────────────────────────────

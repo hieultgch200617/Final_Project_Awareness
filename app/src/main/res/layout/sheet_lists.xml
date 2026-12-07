@@ -46,7 +46,7 @@
         android:paddingStart="20dp"
         android:paddingEnd="20dp"
         android:paddingBottom="8dp"
-        android:text="Every phone number and website you check is filed by its result. Only you can see these lists."
+        android:text="Every phone number and website you check is filed by its result. Tap Move to put one in a different list. Only you can see these lists."
         android:textColor="@color/text_secondary"
         android:textSize="12sp"
         android:fontFamily="@font/poppins_regular"/>
