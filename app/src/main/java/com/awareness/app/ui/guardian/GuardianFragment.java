@@ -126,6 +126,12 @@ public class GuardianFragment extends Fragment {
                 setUrlLoading(false);
                 binding.tilUrl.setError(message);
             }
+
+            @Override
+            public void onFiled(String list, boolean keptYourChoice) {
+                if (binding == null || !keptYourChoice) return;
+                binding.tvUrlListStatus.setText(listKeptText(list));
+            }
         });
     }
 
@@ -230,6 +236,13 @@ public class GuardianFragment extends Fragment {
                 setPhoneLoading(false);
                 binding.tilPhone.setError(message);
             }
+
+            // Arrives a moment later: if you had moved this number to another list, it stays there
+            @Override
+            public void onFiled(String list, boolean keptYourChoice) {
+                if (binding == null || !keptYourChoice) return;
+                binding.tvListStatus.setText(listKeptText(list));
+            }
         });
     }
 
@@ -279,6 +292,13 @@ public class GuardianFragment extends Fragment {
         if ("gray".equals(list))  return "⚠️ Added to your Graylist";
         if ("white".equals(list)) return "✅ Added to your Whitelist";
         return "Not added to a list: there's no clear result for this number.";
+    }
+
+    /** Shown instead of "Added to your …" when the user had filed this entry under another list by hand. */
+    private String listKeptText(String list) {
+        if ("black".equals(list)) return "⛔ Kept in your Blacklist (you moved it there)";
+        if ("gray".equals(list))  return "⚠️ Kept in your Graylist (you moved it there)";
+        return "✅ Kept in your Whitelist (you moved it there)";
     }
 
     private String phoneAdvice(PhoneCheckResponse r) {

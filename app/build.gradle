@@ -25,8 +25,8 @@ android {
         applicationId "com.awareness.app"
         minSdk 26                   // Android 8.0+
         targetSdk 36
-        versionCode 3
-        versionName "1.2"
+        versionCode 1
+        versionName "1.0"
 
         // Injected from local.properties -> BuildConfig
         buildConfigField 'String', 'SAFE_BROWSING_API_KEY',
